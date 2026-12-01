@@ -180,7 +180,8 @@ export const EXIT_TEMPLATE = {
   arena: { x: 1.8, y: 3, z: 1.8 } as Size3,
 };
 
-export const PLAYER_COLORS: ColorName[] = ["blue", "cyan", "white", "yellow", "green", "pink"];
+/** Player colours, kept away from coin yellow and exit green so the player always stands out. */
+export const PLAYER_COLORS: ColorName[] = ["blue", "cyan", "white", "pink", "purple"];
 
 // ---------------------------------------------------------------------------
 // Win / lose rules

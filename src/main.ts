@@ -6,6 +6,9 @@ import { createDefaultScene, createNode, deserializeScene, serializeScene, type 
 import { runBuildCommand } from "./core/commands";
 import "./styles.css";
 import { mountStudioShell } from "./studio";
+import { looksLikeGameRequest, type GameBlueprint, type LevelPlan } from "./gamebuilder/index";
+import { mountGameBuilderPanel } from "./gamebuilder/panel";
+import { openGamePlayer } from "./gamebuilder/player";
 
 const sceneState: BoomScene = createDefaultScene();
 let selectedId = sceneState.rootId;
@@ -21,6 +24,10 @@ let grid: THREE.GridHelper;
 const objectMap = new Map<string, THREE.Object3D>();
 const builderHistory: string[] = [];
 const playRotationSnapshot = new Map<string, THREE.Euler>();
+let editorFloor: THREE.Mesh;
+/** The game the Game Builder made last, so ▶ Play can run it from the level being edited. */
+let activeGame: { blueprint: GameBlueprint; scenes: BoomScene[] } | null = null;
+let gameRunning = false;
 let frameCount = 0;
 let lastFpsTime = performance.now();
 let fps = 0;
@@ -33,9 +40,9 @@ app.innerHTML = [
   '  <header class="topbar">',
   '    <div class="brand"><div class="brand-mark"><span>B</span></div><div><div class="brand-name">B.O.O.M. <span>ENGINE</span></div><div class="brand-subtitle">Build Once. Open More. <b>OVERDRIVE EDITOR</b></div></div></div>',
   '    <div class="project-pill"><span class="pulse-dot"></span> LIVE PROJECT <strong>STARTER</strong></div>',
-  '    <div class="top-actions"><button id="boom-hub">Hub</button><button id="boom-movie">🎬 Movie</button><button id="boom-addons">🧩 Add-ons</button><button id="new-scene">New</button><button id="save-scene">Save</button><button id="load-scene">Load</button><button id="play-scene" class="primary">▶ Play</button><button id="vr-scene">◈ VR</button></div>',
+  '    <div class="top-actions"><button id="boom-hub">Hub</button><button id="boom-movie">🎬 Movie</button><button id="boom-addons">🧩 Add-ons</button><button id="boom-gamebuilder" class="gb-launch">🎮 Game Builder</button><button id="new-scene">New</button><button id="save-scene">Save</button><button id="load-scene">Load</button><button id="play-scene" class="primary">▶ Play</button><button id="vr-scene">◈ VR</button></div>',
   '  </header>',
-  '  <section class="builder-bar"><div class="ai-badge"><span>✦</span> AI BUILDER</div><div class="builder-input-wrap"><input id="builder-input" autocomplete="off" placeholder="Build something… e.g. add a red cube called Player at 0 1 -3" /><kbd>ENTER</kbd></div><button id="builder-run" class="primary builder-run">Build <span>↵</span></button><div id="builder-status" class="builder-status">Local agent ready • no API key required</div></section>',
+  '  <section class="builder-bar"><div class="ai-badge"><span>✦</span> AI BUILDER</div><div class="builder-input-wrap"><input id="builder-input" autocomplete="off" placeholder="Build something… e.g. add a red cube called Player at 0 1 -3 — or a whole game: make a platformer with 3 levels" /><kbd>ENTER</kbd></div><button id="builder-run" class="primary builder-run">Build <span>↵</span></button><div id="builder-status" class="builder-status">Local agent ready • no API key required</div></section>',
   '  <div class="command-strip"><div class="command-group"><span class="command-label">TOOLS</span><button class="tool-button active" data-mode="translate">↔ <b>W</b></button><button class="tool-button" data-mode="rotate">⟳ <b>E</b></button><button class="tool-button" data-mode="scale">⤢ <b>R</b></button><button id="focus-selected" class="tool-button">⌖ <b>F</b></button><button id="toggle-grid" class="tool-button active">▦</button></div><div class="command-group center"><span class="scene-chip">SCENE <b id="scene-name">B.O.O.M. Starter Scene</b></span><span id="mode-chip" class="mode-chip"><span></span> EDIT MODE</span></div><div class="command-group"><span id="viewport-stats" class="viewport-stats">FPS -- · 0 objects · 0 tris</span></div></div>',
   '  <main class="workspace">',
   '    <aside class="panel hierarchy"><div class="panel-heading"><div><span class="heading-icon">☷</span> Hierarchy</div><span id="object-count" class="count-badge">0</span></div><div class="search-box"><span>⌕</span><input id="hierarchy-search" placeholder="Search objects…" /></div><div class="panel-tools"><button data-add="cube">＋ Cube</button><button data-add="sphere">＋ Sphere</button><button data-add="directional-light">＋ Light</button><button data-add="camera">＋ Camera</button></div><div id="hierarchy-list" class="tree"></div><div class="hierarchy-footer"><span class="legend-dot"></span> Scene graph synced</div></aside>',
@@ -56,6 +63,8 @@ bindUI();
 document.querySelector("#boom-hub")?.addEventListener("click", () => studioShell.openHub());
 document.querySelector("#boom-movie")?.addEventListener("click", () => studioShell.openMovie());
 document.querySelector("#boom-addons")?.addEventListener("click", () => studioShell.openAddons());
+const gameBuilder = mountGameBuilderPanel(app, { onShowLevel: showGameLevel, onPlay: playGame, setStatus });
+document.querySelector("#boom-gamebuilder")?.addEventListener("click", () => gameBuilder.open());
 updateStats();
 animate();
 
@@ -120,7 +129,7 @@ function setupRenderer() {
   grid = new THREE.GridHelper(40, 40, "#303d52", "#172130");
   threeScene.add(grid);
 
-  const floor = new THREE.Mesh(
+  const floor = editorFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 40),
     new THREE.MeshStandardMaterial({ color: "#090f18", roughness: 0.82, metalness: 0.08 })
   );
@@ -263,7 +272,7 @@ function renderInspector() {
 
   container.innerHTML =
     '<div class="selected-card"><div class="selected-icon ' + node.type + '">' + iconForType(node.type) + '</div><div><div class="selected-name">' + escapeHtml(node.name) + '</div><div class="selected-id">' + node.type.toUpperCase() + " • " + node.id.slice(-8) + "</div></div></div>" +
-    '<details open><summary><span>IDENTITY</span><i>⌃</i></summary><div class="detail-body"><label>Name<input id="node-name" value="' + escapeAttr(node.name) + '" /></label><div class="property-line"><span>Type</span><b>' + node.type + '</b></div><label class="check-row"><input id="node-visible" type="checkbox" ' + (node.visible ? "checked" : "") + '> Visible in scene</label></div></details>' +
+    '<details open><summary><span>IDENTITY</span><i>⌃</i></summary><div class="detail-body"><label>Name<input id="node-name" value="' + escapeAttr(node.name) + '" /></label><div class="property-line"><span>Type</span><b>' + node.type + '</b></div>' + (node.game ? '<div class="property-line"><span>Game role</span><b>' + escapeHtml(gameRoleLabel(node)) + '</b></div>' : '') + '<label class="check-row"><input id="node-visible" type="checkbox" ' + (node.visible ? "checked" : "") + '> Visible in scene</label></div></details>' +
     '<details open><summary><span>TRANSFORM</span><i>⌃</i></summary><div class="detail-body">' +
       vectorFields("Position", "position", node.transform.position) +
       vectorFields("Rotation", "rotation", node.transform.rotation) +
@@ -388,6 +397,7 @@ function duplicateNode(id: string) {
     scale: { ...source.transform.scale }
   };
   clone.parentId = source.parentId;
+  if (source.game) clone.game = { ...source.game };
   sceneState.nodes[clone.id] = clone;
   sceneState.nodes[source.parentId ?? sceneState.rootId].children.push(clone.id);
   selectedId = clone.id;
@@ -472,6 +482,16 @@ function focusSelected() {
 }
 
 function runBuilder(prompt: string) {
+  // Whole-game requests ("make a platformer with 3 levels…") go to the Game Builder.
+  if (looksLikeGameRequest(prompt)) {
+    builderHistory.unshift(prompt.trim());
+    builderHistory.splice(6);
+    renderBuilderHistory();
+    document.querySelector("#builder-status")!.textContent = "Sent to the Game Builder.";
+    document.querySelector<HTMLInputElement>("#builder-input")!.value = "";
+    gameBuilder.open(prompt, true);
+    return;
+  }
   const result = runBuildCommand(sceneState, prompt);
   document.querySelector("#builder-status")!.textContent = result.message;
   if (!prompt.trim()) return;
@@ -504,6 +524,12 @@ function renderBuilderHistory() {
 }
 
 function togglePlay() {
+  // If the scene on screen is a Game Builder level, ▶ Play runs the real game from that level.
+  const gameLevel = activeGame ? activeGame.scenes.findIndex((scene) => scene.nodes === sceneState.nodes) : -1;
+  if (!playing && activeGame && gameLevel >= 0) {
+    playGame(activeGame.blueprint, activeGame.scenes, gameLevel);
+    return;
+  }
   playing = !playing;
   if (playing) {
     playRotationSnapshot.clear();
@@ -595,6 +621,7 @@ function handleKeyboard(event: KeyboardEvent) {
 function resetScene() {
   const fresh = createDefaultScene();
   Object.assign(sceneState, fresh);
+  restoreEditorView();
   selectedId = sceneState.rootId;
   playing = false;
   document.querySelector("#scene-name")!.textContent = fresh.metadata.name;
@@ -622,6 +649,7 @@ function loadSceneFromFile(file: File) {
     try {
       const loaded = deserializeScene(String(reader.result));
       Object.assign(sceneState, loaded);
+      restoreEditorView();
       selectedId = loaded.rootId;
       document.querySelector("#scene-name")!.textContent = loaded.metadata.name;
       rebuildThreeScene();
@@ -648,6 +676,7 @@ function updateStats() {
 
 function animate() {
   renderer.setAnimationLoop(() => {
+    if (gameRunning) return; // the game player draws the screen while a game is running
     controls.update();
     frameCount++;
     const now = performance.now();
@@ -669,6 +698,86 @@ function animate() {
     refreshSelectionHelper();
     renderer.render(threeScene, editorCamera);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Game Builder hooks
+// ---------------------------------------------------------------------------
+
+function showGameLevel(scene: BoomScene, level: LevelPlan, blueprint: GameBlueprint) {
+  const built = gameBuilder.current();
+  activeGame = { blueprint, scenes: built ? built.scenes : [scene] };
+  if (playing) togglePlay();
+  Object.assign(sceneState, scene);
+  selectedId = sceneState.rootId;
+  document.querySelector("#scene-name")!.textContent = scene.metadata.name;
+  editorFloor.visible = false;
+  rebuildThreeScene();
+  renderHierarchy();
+  renderInspector();
+  frameBounds(level.bounds);
+  setStatus("Showing " + level.name + ". Change anything you like, then press ▶ Play to try it.");
+}
+
+function playGame(blueprint: GameBlueprint, scenes: BoomScene[], startLevel: number) {
+  if (gameRunning) return;
+  if (playing) togglePlay();
+  gameRunning = true;
+  setStatus("Playing " + blueprint.title + "…");
+  openGamePlayer({
+    blueprint,
+    scenes,
+    startLevel,
+    onClose: () => {
+      gameRunning = false;
+      setStatus("Back in the editor. Change a level or press ▶ Play to try again.");
+    },
+  });
+}
+
+/** Points the editor camera at a whole generated level, keeping it clear of the Game Builder panel. */
+function frameBounds(bounds: LevelPlan["bounds"]) {
+  const rect = document.querySelector<HTMLDivElement>("#viewport")!.getBoundingClientRect();
+  const panel = document.querySelector<HTMLElement>(".game-builder:not([hidden])");
+  const covered = panel ? Math.max(0, rect.right - panel.getBoundingClientRect().left) : 0;
+  const visible = Math.max(0.35, (rect.width - covered) / Math.max(1, rect.width));
+  const tanV = Math.tan(THREE.MathUtils.degToRad(editorCamera.fov / 2));
+  const tanH = tanV * (rect.width / Math.max(1, rect.height));
+  const width = bounds.maxX - bounds.minX;
+  const depth = bounds.maxZ - bounds.minZ;
+  const center = new THREE.Vector3((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
+  const sideOn = width > depth * 3;
+  const direction = sideOn ? new THREE.Vector3(0, 0.28, 1).normalize() : new THREE.Vector3(0, 1.3, 1).normalize();
+  const distance = sideOn
+    ? Math.max((width * 1.08) / (2 * tanH * visible), 12)
+    : Math.max((width * 1.1) / (2 * tanH * visible), (depth * 1.3) / (2 * tanV), 14);
+  // Slide the view so the level sits in the part of the screen the panel doesn't cover.
+  const target = center.add(new THREE.Vector3((1 - visible) * distance * tanH, sideOn ? 1 : 0, 0));
+  controls.maxDistance = Math.max(60, distance * 2);
+  controls.target.copy(target);
+  editorCamera.position.copy(target).addScaledVector(direction, distance);
+  editorCamera.far = Math.max(1000, distance * 6);
+  editorCamera.updateProjectionMatrix();
+  if (threeScene.fog instanceof THREE.Fog) {
+    threeScene.fog.near = distance;
+    threeScene.fog.far = distance * 4;
+  }
+  controls.update();
+}
+
+/** Undo the Game Builder's camera and floor changes when a normal scene comes back. */
+function restoreEditorView() {
+  editorFloor.visible = true;
+  if (threeScene.fog instanceof THREE.Fog) {
+    threeScene.fog.near = 22;
+    threeScene.fog.far = 80;
+  }
+}
+
+function gameRoleLabel(node: SceneNode) {
+  if (!node.game) return "";
+  const { role, kind } = node.game;
+  return kind && kind !== role ? role + " · " + kind : role;
 }
 
 function setStatus(message: string) {

@@ -230,7 +230,8 @@ interface PlaceContext {
   controller: ControllerTemplate;
   difficulty: Difficulty;
   names: GameNames;
-  playerColor: ColorName;
+  /** Player colours in this game's order of preference; each level uses the first that suits its theme. */
+  playerColors: ColorName[];
   levelIndex: number;
 }
 
@@ -238,6 +239,7 @@ function placeObjects(ctx: PlaceContext): { objects: LevelObject[]; counts: Leve
   const { layout, theme, controller, names, levelIndex } = ctx;
   const mode = controller.mode;
   const avoid = themeColors(theme);
+  const playerColor = pickContrasting(ctx.playerColors, avoid);
   const objects: LevelObject[] = [];
   const taken: Vec3[] = [];
   const difficulty = DIFFICULTIES[ctx.difficulty];
@@ -258,11 +260,11 @@ function placeObjects(ctx: PlaceContext): { objects: LevelObject[]; counts: Leve
     add(`${label} ${solidCounts[piece.kind]}`, "cube", color, { x: piece.box.x, y: piece.box.y, z: piece.box.z }, { x: piece.box.w, y: piece.box.h, z: piece.box.d }, { role: "solid", kind: piece.kind }, false);
   }
 
-  add("Player", "cube", ctx.playerColor, layout.playerStart, controller.playerSize, { role: "player", kind: "player" }, true);
+  add("Player", "cube", playerColor, layout.playerStart, controller.playerSize, { role: "player", kind: "player" }, true);
   taken.push(layout.playerStart);
 
   if (ctx.goals.exitRequired) {
-    add("Exit", "cube", pickContrasting(EXIT_TEMPLATE.colors, avoid), layout.exit, mode === "side" ? EXIT_TEMPLATE.side : EXIT_TEMPLATE.arena, { role: "exit", kind: "exit" }, true);
+    add("Exit", "cube", pickContrasting(EXIT_TEMPLATE.colors, [...avoid, playerColor]), layout.exit, mode === "side" ? EXIT_TEMPLATE.side : EXIT_TEMPLATE.arena, { role: "exit", kind: "exit" }, true);
     taken.push(layout.exit);
   }
 
@@ -289,7 +291,7 @@ function placeObjects(ctx: PlaceContext): { objects: LevelObject[]; counts: Leve
       tag.projectileSpeed = stats.projectileSpeed;
       tag.range = stats.range;
     }
-    add(name, template.shape, pickContrasting(template.colors, [...avoid, ctx.playerColor]), slot.pos, stats.size, tag, true);
+    add(name, template.shape, pickContrasting(template.colors, [...avoid, playerColor]), slot.pos, stats.size, tag, true);
     taken.push(slot.pos);
   };
 
@@ -307,7 +309,7 @@ function placeObjects(ctx: PlaceContext): { objects: LevelObject[]; counts: Leve
     const template = PICKUPS[kind];
     const tag: GameTag = { role: "pickup", kind, score: template.score };
     if (template.heal) tag.heal = template.heal;
-    add(name, template.shape, pickContrasting(template.colors, avoid), slot.pos, template.size, tag, false);
+    add(name, template.shape, pickContrasting(template.colors, [...avoid, playerColor]), slot.pos, template.size, tag, false);
     taken.push(slot.pos);
   };
 
@@ -393,7 +395,7 @@ export function combineGame(request: GameRequest, seed: number): GameBlueprint {
   if (names.boss === names.walker || names.boss === names.shooter) names.boss = `${names.boss} Boss`;
 
   const plannedCounts = planCounts(request, levelCount, difficulty, notes);
-  const playerColor = rng.pick(PLAYER_COLORS);
+  const playerColors = rng.shuffle(PLAYER_COLORS);
 
   // Each level gets a different layout and theme where possible.
   const layoutPool = layoutsFor(controller.mode);
@@ -443,7 +445,7 @@ export function combineGame(request: GameRequest, seed: number): GameBlueprint {
         coinBudget: wanted.coins,
         withBoss: wanted.bosses > 0,
       });
-      const placed = placeObjects({ rng: levelRng, layout, counts: wanted, goals: levelGoals, theme, controller, difficulty, names, playerColor, levelIndex: index });
+      const placed = placeObjects({ rng: levelRng, layout, counts: wanted, goals: levelGoals, theme, controller, difficulty, names, playerColors, levelIndex: index });
       const goalsForLevel = { ...levelGoals, keysNeeded: placed.counts.keys, coinsRequired: coinsRequired && placed.counts.coins > 0 };
       const plan: LevelPlan = {
         index,

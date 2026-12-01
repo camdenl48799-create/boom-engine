@@ -51,4 +51,21 @@ describe("B.O.O.M. Builder commands", () => {
     expect(result.createdNodeId).toBeUndefined();
     expect(result.message).toContain("couldn't find");
   });
+
+  it("only reads shape and color from the words before the name", () => {
+    const scene = createDefaultScene();
+    const result = runBuildCommand(scene, 'add a yellow sphere called "Red Key Box" at 0 1 0');
+
+    const node = scene.nodes[result.createdNodeId!];
+    expect(node.type).toBe("sphere");
+    expect(node.color).toBe("#facc15");
+    expect(node.name).toBe("Red Key Box");
+  });
+
+  it("keeps capital letters when renaming", () => {
+    const scene = createDefaultScene();
+    runBuildCommand(scene, "add a cube called Crate");
+
+    expect(runBuildCommand(scene, 'rename crate to "Gold Crate"').message).toBe("Renamed Crate to Gold Crate.");
+  });
 });

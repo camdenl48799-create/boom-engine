@@ -13,31 +13,35 @@ const COLORS: Record<string, string> = {
 };
 
 export function runBuildCommand(scene: BoomScene, prompt: string): BuildCommandResult {
-  const normalized = prompt.trim().toLowerCase();
+  const original = prompt.trim();
+  const normalized = original.toLowerCase();
   if (!normalized) return { message: "Type a build command first." };
 
   if (/^(delete|remove)\s+/i.test(normalized)) return deleteByName(scene, extractTarget(normalized));
-  if (/^rename\s+/i.test(normalized)) return renameByCommand(scene, normalized);
+  if (/^rename\s+/i.test(normalized)) return renameByCommand(scene, original);
   if (/^(move|position)\s+/i.test(normalized)) return transformByCommand(scene, normalized, "position");
   if (/^rotate\s+/i.test(normalized)) return transformByCommand(scene, normalized, "rotation");
   if (/^scale\s+/i.test(normalized)) return transformByCommand(scene, normalized, "scale");
   if (/^hide\s+/i.test(normalized)) return setVisibility(scene, extractTarget(normalized), false);
   if (/^show\s+/i.test(normalized)) return setVisibility(scene, extractTarget(normalized), true);
 
-  const type = detectType(normalized);
+  // Only the words before "called" describe the object, so a name like
+  // "Key Box" or "Red Team" can't change its shape or color by accident.
+  const description = normalized.split(/\s+called\s+/)[0];
+  const type = detectType(description);
   if (!type) {
     return { message: "B.O.O.M. Builder v0.2 supports add, move, rotate, scale, rename, delete, hide, and show commands." };
   }
 
-  const node = createNode(type, detectName(normalized, type));
-  node.color = detectColor(normalized, node.color);
+  const node = createNode(type, detectName(original, type));
+  node.color = detectColor(description, node.color);
   const position = detectPosition(normalized);
   if (position) node.transform.position = position;
 
   node.parentId = scene.rootId;
   scene.nodes[node.id] = node;
   scene.nodes[scene.rootId].children.push(node.id);
-  return { message: \`Created \${node.name}.\`, createdNodeId: node.id };
+  return { message: `Created ${node.name}.`, createdNodeId: node.id };
 }
 
 function detectType(prompt: string): NodeType | null {
@@ -79,14 +83,14 @@ function findByName(scene: BoomScene, name: string) {
 
 function deleteByName(scene: BoomScene, target: string): BuildCommandResult {
   const node = findByName(scene, target);
-  if (!node || node.id === scene.rootId) return { message: \`B.O.O.M. couldn't find "\${target}".\` };
+  if (!node || node.id === scene.rootId) return { message: `B.O.O.M. couldn't find "${target}".` };
 
   const descendants = collectDescendants(scene, node.id);
   if (node.parentId) {
     scene.nodes[node.parentId].children = scene.nodes[node.parentId].children.filter((id) => id !== node.id);
   }
   for (const id of [node.id, ...descendants]) delete scene.nodes[id];
-  return { message: \`Deleted \${node.name}.\`, affectedNodeId: node.id };
+  return { message: `Deleted ${node.name}.`, affectedNodeId: node.id };
 }
 
 function collectDescendants(scene: BoomScene, id: string): string[] {
@@ -98,25 +102,25 @@ function renameByCommand(scene: BoomScene, prompt: string): BuildCommandResult {
   const match = prompt.match(/^rename\s+["']?(.+?)["']?\s+(?:to|as)\s+["']?(.+?)["']?$/i);
   if (!match) return { message: 'Use: rename "Old Name" to "New Name".' };
   const node = findByName(scene, match[1].trim());
-  if (!node) return { message: \`B.O.O.M. couldn't find "\${match[1].trim()}".\` };
+  if (!node) return { message: `B.O.O.M. couldn't find "${match[1].trim()}".` };
   const oldName = node.name;
   node.name = match[2].trim();
-  return { message: \`Renamed \${oldName} to \${node.name}.\`, affectedNodeId: node.id };
+  return { message: `Renamed ${oldName} to ${node.name}.`, affectedNodeId: node.id };
 }
 
 function transformByCommand(scene: BoomScene, prompt: string, key: "position" | "rotation" | "scale"): BuildCommandResult {
   const match = prompt.match(/^(?:move|position|rotate|scale)\s+["']?(.+?)["']?\s+(?:to\s+)?(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)$/i);
-  if (!match) return { message: \`Use: \${key === "position" ? "move" : key} Name x y z.\` };
+  if (!match) return { message: `Use: ${key === "position" ? "move" : key} Name x y z.` };
   const node = findByName(scene, match[1].trim());
-  if (!node) return { message: \`B.O.O.M. couldn't find "\${match[1].trim()}".\` };
+  if (!node) return { message: `B.O.O.M. couldn't find "${match[1].trim()}".` };
   node.transform[key] = { x: Number(match[2]), y: Number(match[3]), z: Number(match[4]) };
   const verb = key === "position" ? "Moved" : key === "rotation" ? "Rotated" : "Scaled";
-  return { message: \`\${verb} \${node.name}.\`, affectedNodeId: node.id };
+  return { message: `${verb} ${node.name}.`, affectedNodeId: node.id };
 }
 
 function setVisibility(scene: BoomScene, target: string, visible: boolean): BuildCommandResult {
   const node = findByName(scene, target);
-  if (!node) return { message: \`B.O.O.M. couldn't find "\${target}".\` };
+  if (!node) return { message: `B.O.O.M. couldn't find "${target}".` };
   node.visible = visible;
-  return { message: \`\${visible ? "Shown" : "Hidden"} \${node.name}.\`, affectedNodeId: node.id };
+  return { message: `${visible ? "Shown" : "Hidden"} ${node.name}.`, affectedNodeId: node.id };
 }

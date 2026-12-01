@@ -46,12 +46,15 @@ export function mountStudioShell(app: HTMLElement, setStatus?: (message: string)
   `;
   app.appendChild(overlay);
 
+  const backdrop = overlay.querySelector<HTMLElement>(".boom-hub-backdrop")!;
   const hub = overlay.querySelector<HTMLElement>(".boom-hub")!;
   const movieView = overlay.querySelector<HTMLElement>(".boom-movie")!;
   const addonsView = overlay.querySelector<HTMLElement>(".boom-addons")!;
 
   function show(next: Mode) {
     mode = next;
+    // The dark backdrop must go away in Game Studio, or it covers the editor and blocks the mouse.
+    backdrop.hidden = next === "game";
     hub.hidden = next !== "hub";
     movieView.hidden = next !== "movie";
     addonsView.hidden = next !== "addons";
@@ -113,7 +116,7 @@ export function mountStudioShell(app: HTMLElement, setStatus?: (message: string)
   overlay.querySelector(".hub-close")?.addEventListener("click", () => show("game"));
   overlay.querySelector(".movie-back")?.addEventListener("click", () => show("hub"));
   overlay.querySelector(".addons-back")?.addEventListener("click", () => show("hub"));
-  overlay.querySelector("#hub-addons")?.addEventListener("click", () => { renderAddons(); addonsView.hidden = false; hub.hidden = true; mode = "hub"; });
+  overlay.querySelector("#hub-addons")?.addEventListener("click", () => { renderAddons(); backdrop.hidden = false; addonsView.hidden = false; hub.hidden = true; mode = "hub"; });
   overlay.querySelector("#movie-add-shot")?.addEventListener("click", () => {
     movie = addShot(movie, movie.scenes[0].id, { title: "New Cinematic Shot", duration: 4, camera: "Main Camera" });
     renderMovie();
@@ -136,7 +139,7 @@ export function mountStudioShell(app: HTMLElement, setStatus?: (message: string)
   return {
     openHub: () => show("hub"),
     openMovie: () => show("movie"),
-    openAddons: () => { renderAddons(); hub.hidden = true; addonsView.hidden = false; },
+    openAddons: () => { renderAddons(); backdrop.hidden = false; hub.hidden = true; addonsView.hidden = false; },
   };
 }
 

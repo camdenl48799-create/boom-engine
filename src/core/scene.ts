@@ -6,6 +6,27 @@ export interface Vector3Like {
   z: number;
 }
 
+/** What a node does when a generated game is played. */
+export type GameRole = "player" | "solid" | "enemy" | "pickup" | "exit";
+
+export interface GameTag {
+  role: GameRole;
+  /** walker | shooter | boss | coin | health | key | ground | platform | wall | pillar | exit | player */
+  kind: string;
+  health?: number;
+  speed?: number;
+  damage?: number;
+  score?: number;
+  heal?: number;
+  /** Patrol limits are measured from the node's own position, so moving it in the editor keeps them working. */
+  patrolAxis?: "x" | "z";
+  patrolMin?: number;
+  patrolMax?: number;
+  fireInterval?: number;
+  projectileSpeed?: number;
+  range?: number;
+}
+
 export interface SceneNode {
   id: string;
   name: string;
@@ -19,6 +40,8 @@ export interface SceneNode {
     rotation: Vector3Like;
     scale: Vector3Like;
   };
+  /** Optional Game Builder role. Older scene files simply don't have it. */
+  game?: GameTag;
 }
 
 export interface BoomScene {
@@ -97,6 +120,31 @@ export function createDefaultScene(): BoomScene {
       name: "B.O.O.M. Starter Scene",
       engine: "B.O.O.M. Engine",
     },
+  };
+}
+
+/** A scene with only the root node, used as the blank canvas for generated game levels. */
+export function createEmptyScene(name: string): BoomScene {
+  return {
+    version: 1,
+    rootId: "root",
+    nodes: {
+      root: {
+        id: "root",
+        name,
+        type: "scene",
+        parentId: null,
+        children: [],
+        visible: true,
+        color: "#1f2937",
+        transform: {
+          position: { x: 0, y: 0, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+        },
+      },
+    },
+    metadata: { name, engine: "B.O.O.M. Engine" },
   };
 }
 

@@ -6,7 +6,7 @@ export interface BuildCommandResult {
   affectedNodeId?: string;
 }
 
-const COLORS: Record<string, string> = {
+export const COLORS: Record<string, string> = {
   red: "#ef3340", blue: "#4f8cff", green: "#36d399", yellow: "#facc15",
   purple: "#a78bfa", orange: "#fb923c", white: "#ffffff", black: "#111827",
   pink: "#f472b6", cyan: "#22d3ee",
